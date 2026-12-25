@@ -1,0 +1,20 @@
+# build output
+.pio/
+.vscode/
+firmware/test/host/test_core
+firmware/test/pc_sim/fw_pc
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+# runtime data (the Pi creates these)
+pi/*.db
+pi/*.db-*
+# OS
+.DS_Store
+Thumbs.db
+
+# secrets
+pi/.gemini_key
+.env

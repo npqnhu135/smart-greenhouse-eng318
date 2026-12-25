@@ -1,0 +1,16 @@
+Test accuracy: 0.9725  (train 4800 / test 1200)
+
+Confusion matrix (rows = true, cols = predicted, order ['OK', 'NEED_WATER', 'NEED_AIR']):
+[[252   2   8]
+ [  6 700   5]
+ [  7   5 215]]
+
+              precision    recall  f1-score   support
+
+          OK       0.95      0.96      0.96       262
+  NEED_WATER       0.99      0.98      0.99       711
+    NEED_AIR       0.94      0.95      0.95       227
+
+    accuracy                           0.97      1200
+   macro avg       0.96      0.96      0.96      1200
+weighted avg       0.97      0.97      0.97      1200
