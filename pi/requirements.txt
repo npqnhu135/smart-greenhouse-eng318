@@ -1,0 +1,4 @@
+paho-mqtt>=2.0
+flask>=3.0
+smbus2>=0.4      # Pi I2C sensor (only needed on the Pi)
+pyserial>=3.5    # only for LINK=serial

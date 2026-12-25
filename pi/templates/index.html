@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Greenhouse · Dashboard</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌱</text></svg>">
+<!-- Chart.js is served by the Pi itself, so the dashboard also works with no internet (CDN only as a fallback) -->
+<script src="/static/vendor/chart.umd.js"></script>
+<script>window.Chart || document.write('<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"><\/script>')</script>
+<style>
+  :root {
+    --bg:#f3f5f2; --card:#ffffff; --ink:#18221a; --muted:#68766a; --line:#e3e8e1; --soft:#f6f8f5;
+    --green:#2e7d32; --green-soft:#e6f2e7; --red:#c62828; --red-soft:#fdecea;
+    --amber:#b26a00; --amber-soft:#fff4dc; --blue:#1565c0; --blue-soft:#e8f1fb; --violet:#6a1b9a; --violet-soft:#f3e8f8;
+    --radius:14px; --shadow:0 1px 2px rgba(16,24,16,.05), 0 4px 16px rgba(16,24,16,.04);
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  button { font:inherit; }
+
+  /* ---------- header ---------- */
+  header { position:sticky; top:0; z-index:10; display:flex; align-items:center; justify-content:space-between; gap:12px;
+           flex-wrap:wrap; padding:12px 24px; background:#17331b; color:#fff; box-shadow:0 2px 8px rgba(0,0,0,.15); }
+  .brand { display:flex; align-items:center; gap:10px; }
+  .brand h1 { margin:0; font-size:18px; font-weight:650; letter-spacing:.01em; }
+  .brand small { display:block; font-size:12px; opacity:.7; font-weight:400; }
+  .logo { width:34px; height:34px; border-radius:10px; background:#2e7d32; display:grid; place-items:center; font-size:18px; }
+  .pills { display:flex; gap:6px; flex-wrap:wrap; }
+  .pill { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-size:12px;
+          font-weight:600; background:rgba(255,255,255,.1); color:#fff; border:1px solid rgba(255,255,255,.15); }
+  .pill .dot { width:8px; height:8px; border-radius:50%; background:#9e9e9e; }
+  .pill.ok .dot { background:#66bb6a; box-shadow:0 0 0 3px rgba(102,187,106,.25); }
+  .pill.bad .dot { background:#ef5350; box-shadow:0 0 0 3px rgba(239,83,80,.25); }
+  .pill.warn .dot { background:#ffca28; }
+
+  main { max-width:1280px; margin:0 auto; padding:20px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:18px; box-shadow:var(--shadow); }
+  .card-title { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 12px; }
+  .card-title h2 { margin:0; font-size:12px; color:var(--muted); font-weight:650; text-transform:uppercase; letter-spacing:.06em; }
+  .hint { color:var(--muted); font-size:12px; }
+
+  /* ---------- banner ---------- */
+  .banner { display:none; align-items:flex-start; gap:12px; padding:14px 16px; border-radius:var(--radius);
+            background:var(--red-soft); color:#7f1d1d; border:1px solid #f5c2c0; }
+  .banner.show { display:flex; }
+  .banner.offline { background:var(--amber-soft); color:#6b4200; border-color:#f1d79b; }
+  .banner b { display:block; margin-bottom:2px; }
+
+  /* ---------- KPI ---------- */
+  .kpis { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); }
+  .kpi .value { font-size:34px; font-weight:700; letter-spacing:-.01em; font-variant-numeric:tabular-nums; }
+  .kpi .value .unit { font-size:16px; font-weight:600; color:var(--muted); margin-left:2px; }
+  .kpi .value.invalid { color:#9aa59b; }
+  .kpi .meta { color:var(--muted); font-size:12px; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .bar { height:6px; border-radius:6px; background:var(--soft); margin-top:10px; position:relative; overflow:hidden; }
+  .bar > span { position:absolute; inset:0 auto 0 0; border-radius:6px; background:var(--green); transition:width .4s; }
+  .bar > i { position:absolute; top:-2px; bottom:-2px; width:2px; background:#8d9a8e; }
+  .tag { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:650;
+         background:var(--soft); color:var(--muted); }
+  .tag.green { background:var(--green-soft); color:var(--green); } .tag.red { background:var(--red-soft); color:var(--red); }
+  .tag.amber { background:var(--amber-soft); color:var(--amber); } .tag.blue { background:var(--blue-soft); color:var(--blue); }
+  .tag.violet { background:var(--violet-soft); color:var(--violet); }
+
+  /* ---------- layout ---------- */
+  .two { display:grid; gap:16px; grid-template-columns:minmax(0,2fr) minmax(300px,1fr); }
+  .three { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); }
+  @media (max-width:900px){ .two { grid-template-columns:1fr; } header { padding:12px 16px; } main { padding:14px; } }
+
+  /* ---------- state + controls ---------- */
+  .state-row { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
+  .state { font-size:26px; font-weight:750; letter-spacing:.01em; }
+  .state.AUTO{color:var(--green)} .state.MANUAL{color:var(--violet)} .state.FAULT{color:var(--red)}
+  .substate { font-size:15px; font-weight:650; color:var(--muted); }
+  .substate.WATERING{color:var(--blue)} .substate.SOAKING{color:#4f6fa8}
+  .outputs { display:flex; gap:8px; margin:12px 0 4px; }
+  .out { flex:1; display:flex; align-items:center; gap:8px; padding:10px 12px; border-radius:10px; background:var(--soft);
+         border:1px solid var(--line); font-weight:650; color:var(--muted); }
+  .out .led { width:10px; height:10px; border-radius:50%; background:#c4ccc5; }
+  .out.on { background:var(--blue-soft); border-color:#c6dcf3; color:var(--blue); }
+  .out.on .led { background:var(--blue); box-shadow:0 0 0 4px rgba(21,101,192,.18); }
+  .out.fan.on { background:var(--green-soft); border-color:#c9e3cb; color:var(--green); }
+  .out.fan.on .led { background:var(--green); box-shadow:0 0 0 4px rgba(46,125,50,.18); }
+  .decider { font-size:12px; color:var(--muted); margin-top:6px; }
+
+  .ctl { margin-top:16px; }
+  .ctl-label { display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:650;
+               color:var(--muted); text-transform:uppercase; letter-spacing:.05em; margin:12px 0 6px; }
+  .seg { display:grid; grid-template-columns:1fr 1fr; padding:4px; gap:4px; border-radius:11px; background:var(--soft); border:1px solid var(--line); }
+  .seg button { border:0; border-radius:8px; padding:9px 10px; background:transparent; color:var(--muted); font-weight:650;
+                cursor:pointer; transition:background .15s, color .15s, box-shadow .15s; position:relative; }
+  .seg button:hover:not(:disabled):not(.active) { background:#fff; color:var(--ink); }
+  .seg button.active { background:#fff; color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.12); }
+  .seg.mode button.active[data-v="auto"] { background:var(--green); color:#fff; }
+  .seg.mode button.active[data-v="manual"] { background:var(--violet); color:#fff; }
+  .seg.dev button.active[data-v="on"] { background:var(--blue); color:#fff; }
+  .seg.dev.fan button.active[data-v="on"] { background:var(--green); color:#fff; }
+  .seg button:disabled { cursor:not-allowed; opacity:.45; }
+  .seg button.pending::after { content:""; position:absolute; right:10px; top:50%; width:12px; height:12px; margin-top:-6px;
+                               border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:spin .7s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  .sims { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .sim { border:1px solid #efdca5; background:#fffbf0; color:#6b4f00; border-radius:10px; padding:9px 10px; font-weight:600;
+         cursor:pointer; text-align:left; transition:background .15s, border-color .15s; }
+  .sim small { display:block; font-weight:500; font-size:11px; color:#9a7d33; }
+  .sim:hover { background:#fff3d6; }
+  .sim.active { background:var(--amber); border-color:var(--amber); color:#fff; }
+  .sim.active small { color:#ffe7b3; }
+  .hidden { display:none !important; }
+  .chart-card { display:flex; flex-direction:column; }
+  .chart-box { position:relative; flex:1; min-height:320px; }
+
+  /* ---------- tables ---------- */
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  tr:last-child td { border-bottom:0; }
+  .scroll { max-height:320px; overflow:auto; }
+  .kv td:first-child { color:var(--muted); }
+  .kv td:last-child { text-align:right; font-weight:600; }
+  .tdot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#c4ccc5; margin-right:6px; }
+  .tdot.ok { background:#43a047; } .tdot.slow { background:#ffb300; }
+
+  .stat { display:flex; justify-content:space-between; align-items:baseline; padding:8px 0; border-bottom:1px solid var(--line); }
+  .stat:last-of-type { border-bottom:0; }
+  .stat span { color:var(--muted); } .stat b { font-variant-numeric:tabular-nums; }
+  a.btn-link { display:inline-flex; align-items:center; gap:6px; margin-top:10px; padding:8px 12px; border-radius:9px;
+               border:1px solid var(--line); color:var(--ink); text-decoration:none; font-weight:600; font-size:13px; }
+  a.btn-link:hover { background:var(--soft); }
+
+  /* ---------- assistant ---------- */
+  .chat { display:flex; flex-direction:column; gap:10px; max-height:360px; overflow:auto; padding:4px 2px; }
+  .msg { max-width:88%; padding:10px 12px; border-radius:12px; white-space:pre-wrap; }
+  .msg.user { align-self:flex-end; background:var(--green); color:#fff; border-bottom-right-radius:4px; }
+  .msg.bot { align-self:flex-start; background:var(--soft); border:1px solid var(--line); border-bottom-left-radius:4px; }
+  .msg .foot { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px; font-size:11px; color:var(--muted); }
+  .msg .run { border:1px solid var(--blue); background:#fff; color:var(--blue); border-radius:8px; padding:5px 10px;
+              font-weight:650; font-size:12px; cursor:pointer; }
+  .msg .run:hover { background:var(--blue-soft); }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; }
+  .chip { border:1px solid var(--line); background:#fff; border-radius:999px; padding:5px 10px; font-size:12px; cursor:pointer; color:var(--ink); }
+  .chip:hover { background:var(--soft); }
+  .ask { display:flex; gap:8px; }
+  .ask input { flex:1; padding:10px 12px; border-radius:10px; border:1px solid var(--line); font:inherit; outline:none; }
+  .ask input:focus { border-color:var(--green); box-shadow:0 0 0 3px rgba(46,125,50,.15); }
+  .ask button { padding:10px 16px; border-radius:10px; border:0; background:var(--green); color:#fff; font-weight:650; cursor:pointer; }
+  .ask button:disabled { opacity:.5; cursor:wait; }
+  .typing { display:inline-flex; gap:4px; } .typing i { width:6px; height:6px; border-radius:50%; background:#9aa59b; animation:blink 1s infinite; }
+  .typing i:nth-child(2){animation-delay:.15s} .typing i:nth-child(3){animation-delay:.3s}
+  @keyframes blink { 0%,80%,100%{opacity:.25} 40%{opacity:1} }
+
+  /* ---------- toast ---------- */
+  #toast { position:fixed; right:20px; bottom:20px; z-index:20; display:flex; flex-direction:column; gap:8px; }
+  .toast { background:#1f2a20; color:#fff; padding:10px 14px; border-radius:10px; font-size:13px; box-shadow:0 6px 20px rgba(0,0,0,.2);
+           animation:in .2s ease-out; max-width:340px; }
+  .toast.err { background:var(--red); }
+  @keyframes in { from { transform:translateY(8px); opacity:0; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">🌱</div>
+    <div><h1>Smart Greenhouse</h1><small>ESP32-S3 node · Raspberry Pi gateway</small></div>
+  </div>
+  <div class="pills">
+    <span id="p_source" class="pill warn"><span class="dot"></span><span>--</span></span>
+    <span id="p_online" class="pill bad"><span class="dot"></span><span>ESP32 offline</span></span>
+    <span id="p_link" class="pill bad"><span class="dot"></span><span>Link</span></span>
+    <span id="p_relay" class="pill"><span class="dot"></span><span>Relay</span></span>
+    <span id="p_clock" class="pill"><span>--:--:--</span></span>
+  </div>
+</header>
+
+<main>
+  <div id="banner" class="banner">
+    <div style="font-size:20px">⚠️</div>
+    <div><b id="bannerTitle">Sensor fault</b><span id="bannerText"></span></div>
+  </div>
+
+  <!-- KPIs -->
+  <section class="kpis">
+    <div class="card kpi">
+      <div class="card-title"><h2>Soil moisture</h2><span id="t_soil" class="tag">--</span></div>
+      <div class="value" id="v_soil">--</div>
+      <div class="bar"><span id="b_soil" style="width:0"></span><i id="m_soil_dry"></i><i id="m_soil_ok"></i></div>
+      <div class="meta" id="s_soil">&nbsp;</div>
+    </div>
+    <div class="card kpi">
+      <div class="card-title"><h2>Temperature</h2><span id="t_temp" class="tag">--</span></div>
+      <div class="value" id="v_temp">--</div>
+      <div class="meta" id="s_temp">&nbsp;</div>
+    </div>
+    <div class="card kpi">
+      <div class="card-title"><h2>Air humidity</h2><span id="t_hum" class="tag">--</span></div>
+      <div class="value" id="v_hum">--</div>
+      <div class="meta" id="s_hum">&nbsp;</div>
+    </div>
+    <div class="card kpi">
+      <div class="card-title"><h2>Outside · Pi I2C sensor</h2><span id="t_amb" class="tag">--</span></div>
+      <div class="value" id="v_amb" style="font-size:26px">--</div>
+      <div class="meta" id="s_amb">&nbsp;</div>
+    </div>
+  </section>
+
+  <!-- chart + control -->
+  <section class="two">
+    <div class="card chart-card">
+      <div class="card-title"><h2>History · last 30 min</h2><span class="hint">valid samples only · shaded = pump on</span></div>
+      <div class="chart-box"><canvas id="chart"></canvas></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><h2>System state</h2><span id="t_decider" class="tag">--</span></div>
+      <div class="state-row"><span class="state" id="st_mode">--</span><span class="substate" id="st_irr"></span></div>
+      <div class="outputs">
+        <div class="out" id="o_pump"><span class="led"></span>Pump <span style="margin-left:auto" id="o_pump_s">OFF</span></div>
+        <div class="out fan" id="o_fan"><span class="led"></span>Fan <span style="margin-left:auto" id="o_fan_s">OFF</span></div>
+      </div>
+      <div class="decider" id="st_advice">&nbsp;</div>
+
+      <div class="ctl">
+        <div class="ctl-label"><span>Mode</span></div>
+        <div class="seg mode" id="seg_mode">
+          <button data-v="auto" onclick="send('auto', this)">AUTO</button>
+          <button data-v="manual" onclick="send('manual', this)">MANUAL</button>
+        </div>
+        <div class="ctl-label"><span>Pump</span><span class="hint" id="h_manual">switch to MANUAL to control</span></div>
+        <div class="seg dev" id="seg_pump">
+          <button data-v="on" onclick="send('pump_on', this)">ON</button>
+          <button data-v="off" onclick="send('pump_off', this)">OFF</button>
+        </div>
+        <div class="ctl-label"><span>Fan</span></div>
+        <div class="seg dev fan" id="seg_fan">
+          <button data-v="on" onclick="send('fan_on', this)">ON</button>
+          <button data-v="off" onclick="send('fan_off', this)">OFF</button>
+        </div>
+        <div class="hint" style="margin-top:6px">Safety: a manual pump run stops by itself after 15 s.</div>
+      </div>
+
+      <div id="simBox">
+        <div class="ctl-label"><span>Simulation scenarios</span><span class="hint">simulated sensors only</span></div>
+        <div class="sims">
+          <button class="sim" data-c="sim_dry" onclick="sim(this)">Dry soil<small>soil drops → watering</small></button>
+          <button class="sim" data-c="sim_hot" onclick="sim(this)">Heat wave<small>temp ≥ 32 °C → fan</small></button>
+          <button class="sim" data-c="sim_humid" onclick="sim(this)">Very humid<small>hum ≥ 85 % → fan</small></button>
+          <button class="sim" data-c="sim_fault" onclick="sim(this)">Sensor fault<small>4 bad reads → FAULT</small></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- analytics / esp / threads -->
+  <section class="three">
+    <div class="card">
+      <div class="card-title"><h2>Analytics · Raspberry Pi</h2><span class="tag blue">E13</span></div>
+      <div class="stat"><span>Temperature in <b id="a_hz">10</b> min</span><b id="a_pred">collecting…</b></div>
+      <div class="stat"><span>Temperature trend</span><b id="a_trend">--</b></div>
+      <div class="stat"><span>Prediction error (MAE)</span><b id="a_mae">--</b></div>
+      <div class="stat"><span>Next watering</span><b id="a_next">--</b></div>
+      <div class="stat"><span>Last hour: pump / fan on</span><b id="a_duty">--</b></div>
+      <a class="btn-link" href="/api/export.csv">⬇ Download all data (CSV)</a>
+    </div>
+    <div class="card">
+      <div class="card-title"><h2>ESP32-S3 node</h2><span id="t_esp" class="tag">--</span></div>
+      <table class="kv"><tbody id="espInfo"></tbody></table>
+    </div>
+    <div class="card">
+      <div class="card-title"><h2>Pi threads</h2><span class="tag blue">E12</span></div>
+      <table><thead><tr><th>Thread</th><th>Runs</th><th>Last</th><th>Info</th></tr></thead><tbody id="piThreads"></tbody></table>
+      <div class="hint" id="qinfo" style="margin-top:8px"></div>
+    </div>
+  </section>
+
+  <!-- assistant + events -->
+  <section class="two">
+    <div class="card">
+      <div class="card-title"><h2>Greenhouse assistant · LLM</h2><span id="t_ai" class="tag">--</span></div>
+      <div class="chat" id="chat">
+        <div class="msg bot">Hi! Ask me about the greenhouse - I read the live sensors, the Pi analytics and the recent events.
+I can suggest an action, but you decide whether to run it.</div>
+      </div>
+      <div class="chips">
+        <button class="chip" onclick="ask('Should I water the plant now?')">Should I water now?</button>
+        <button class="chip" onclick="ask('Why is the fan on or off right now?')">Why is the fan on/off?</button>
+        <button class="chip" onclick="ask('Summarise the last hour of the greenhouse.')">Summarise the last hour</button>
+        <button class="chip" onclick="ask('Are there any sensor or connection problems?')">Any problems?</button>
+        <button class="chip" onclick="ask('Cây có cần tưới không? Trả lời bằng tiếng Việt.')">Cây có cần tưới không?</button>
+      </div>
+      <form class="ask" onsubmit="event.preventDefault(); ask($('q').value)">
+        <input id="q" placeholder="Ask in English or Vietnamese…" autocomplete="off" maxlength="500">
+        <button id="askBtn" type="submit">Ask</button>
+      </form>
+    </div>
+    <div class="card">
+      <div class="card-title"><h2>Events</h2><span class="hint">newest first</span></div>
+      <div class="scroll"><table><thead><tr><th>Time</th><th>Kind</th><th>Detail</th></tr></thead><tbody id="events"></tbody></table></div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(Number(v))) ? '--' : Number(v).toFixed(d);
+const tm = ts => new Date(ts * 1000).toLocaleTimeString();
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const statLine = s => s ? `1 h · min ${s.min} · avg ${s.avg} · max ${s.max}` : '';
+let last = {}, thr = {soil_dry: 60, soil_ok: 75, temp_high: 32, hum_high: 85};
+const pending = {};            // cmd -> {btn, until}
+
+function pill(id, cls, text) { const p = $(id); p.className = 'pill ' + cls; p.lastElementChild.textContent = text; }
+function tag(id, cls, text) { const t = $(id); t.className = 'tag ' + cls; t.textContent = text; }
+function toast(text, err = false) {
+  const t = document.createElement('div'); t.className = 'toast' + (err ? ' err' : ''); t.textContent = text;
+  $('toast').appendChild(t); setTimeout(() => t.remove(), 3200);
+}
+
+// ---------------------------------------------------------------- chart
+const chart = !window.Chart ? null : new Chart($('chart'), {
+  type: 'line',
+  data: { labels: [], datasets: [
+    { label: 'Soil %', data: [], borderColor: '#2e7d32', backgroundColor: '#2e7d32', yAxisID: 'pct', tension: .3, pointRadius: 0, borderWidth: 2 },
+    { label: 'Humidity %', data: [], borderColor: '#1565c0', backgroundColor: '#1565c0', yAxisID: 'pct', tension: .3, pointRadius: 0, borderWidth: 2 },
+    { label: 'Temp °C', data: [], borderColor: '#e65100', backgroundColor: '#e65100', yAxisID: 'deg', tension: .3, pointRadius: 0, borderWidth: 2 },
+    { label: 'Pump on', data: [], borderWidth: 0, backgroundColor: 'rgba(21,101,192,.10)', yAxisID: 'pct', stepped: true, fill: 'origin', pointRadius: 0 },
+  ]},
+  options: { animation: false, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+    plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, font: { size: 12 } } },
+               tooltip: { callbacks: { label: c => c.dataset.label === 'Pump on' ? (c.raw ? 'Pump: ON' : 'Pump: off') : `${c.dataset.label}: ${fmt(c.raw)}` } } },
+    scales: { x: { ticks: { maxTicksLimit: 8, maxRotation: 0, font: { size: 11 } }, grid: { display: false } },
+              deg: { position: 'left', title: { display: true, text: '°C' }, grid: { color: '#eef1ec' } },
+              pct: { position: 'right', min: 0, max: 100, title: { display: true, text: '%' }, grid: { drawOnChartArea: false } } } }
+});
+
+// ---------------------------------------------------------------- live state
+function setSeg(segId, value, enabled) {
+  $(segId).querySelectorAll('button').forEach(b => {
+    b.classList.toggle('active', b.dataset.v === value);
+    b.disabled = !enabled;
+  });
+}
+
+function clearPending() {
+  const now = Date.now();
+  for (const [c, p] of Object.entries(pending)) {
+    const done = (c === 'auto' && last.mode === 'AUTO') || (c === 'manual' && last.mode === 'MANUAL') ||
+                 (c === 'pump_on' && last.pump) || (c === 'pump_off' && !last.pump) ||
+                 (c === 'fan_on' && last.fan) || (c === 'fan_off' && !last.fan);
+    if (done || now > p.until) {
+      p.btn.classList.remove('pending');
+      if (!done) toast(`"${c}" sent, but the ESP32 state did not change` + (last.mode !== 'MANUAL' && c.includes('_') ? ' (only works in MANUAL)' : ''), true);
+      delete pending[c];
+    }
+  }
+}
+
+async function refreshLatest() {
+  let r;
+  try { r = await (await fetch('/api/latest')).json(); } catch (e) { pill('p_link', 'bad', 'Pi unreachable'); return; }
+  const d = r.latest || {}, a = r.analytics || {}, amb = r.ambient || {};
+  last = d; if (r.thresholds) thr = r.thresholds;
+  const valid = !!d.valid, online = !!r.online, fault = d.mode === 'FAULT';
+
+  // header
+  const sim = d.source === 'sim';
+  pill('p_source', sim ? 'warn' : 'ok', d.source ? (sim ? 'Simulated data' : 'Real I2C sensors') : 'No data');
+  pill('p_online', online ? 'ok' : 'bad', online ? 'ESP32 online' : 'ESP32 offline');
+  pill('p_link', r.link.connected ? 'ok' : 'bad', (r.link.kind || 'link').toUpperCase() + (r.link.connected ? '' : ' down'));
+  const rk = d.relay_ok !== undefined;
+  pill('p_relay', rk ? (d.relay_ok ? 'ok' : 'bad') : '', rk ? (d.relay_ok ? 'Relay OK' : 'Relay error') : 'Relay --');
+  $('p_clock').lastElementChild.textContent = new Date((r.server_time || Date.now() / 1000) * 1000).toLocaleTimeString();
+
+  // banner
+  const b = $('banner');
+  if (!online) {
+    b.className = 'banner show offline'; $('bannerTitle').textContent = 'ESP32 offline';
+    $('bannerText').textContent = 'No telemetry received recently. Values below are the last known ones.';
+  } else if (fault || !valid) {
+    b.className = 'banner show'; $('bannerTitle').textContent = 'Sensor fault - safe state';
+    $('bannerText').textContent = `Readings are invalid (sensor errors: ${d.sensor_errors ?? '?'}). Pump and fan are held OFF; the controller returns to its previous mode automatically when the sensors recover.`;
+  } else b.className = 'banner';
+
+  // KPIs
+  const kpi = (key, val, digits, unit) => {
+    const el = $('v_' + key);
+    if (!valid || val === undefined) { el.innerHTML = '—'; el.classList.add('invalid'); }
+    else { el.innerHTML = `${fmt(val, digits)}<span class="unit">${unit}</span>`; el.classList.remove('invalid'); }
+  };
+  kpi('soil', d.soil, 0, '%'); kpi('temp', d.temp, 1, '°C'); kpi('hum', d.hum, 0, '%');
+  $('s_soil').textContent = statLine(a.soil) || `waters below ${thr.soil_dry}% · stops at ${thr.soil_ok}%`;
+  $('s_temp').textContent = statLine(a.temp) || `fan on at ≥ ${thr.temp_high} °C`;
+  $('s_hum').textContent = statLine(a.hum) || `fan on at ≥ ${thr.hum_high} %`;
+  $('b_soil').style.width = valid ? Math.max(0, Math.min(100, d.soil)) + '%' : '0';
+  $('b_soil').style.background = valid && d.soil < thr.soil_dry ? '#ef6c00' : 'var(--green)';
+  $('m_soil_dry').style.left = thr.soil_dry + '%'; $('m_soil_ok').style.left = thr.soil_ok + '%';
+  if (!valid) { tag('t_soil', 'red', 'invalid'); tag('t_temp', 'red', 'invalid'); tag('t_hum', 'red', 'invalid'); }
+  else {
+    d.soil < thr.soil_dry ? tag('t_soil', 'amber', 'dry') : d.soil >= thr.soil_ok ? tag('t_soil', 'green', 'moist') : tag('t_soil', 'blue', 'ok');
+    d.temp >= thr.temp_high ? tag('t_temp', 'amber', 'hot') : tag('t_temp', 'green', 'normal');
+    d.hum >= thr.hum_high ? tag('t_hum', 'amber', 'humid') : tag('t_hum', 'green', 'normal');
+  }
+  if (amb.temp !== undefined) {
+    $('v_amb').innerHTML = `${fmt(amb.temp)}<span class="unit">°C</span> · ${fmt(amb.hum, 0)}<span class="unit">%</span>`;
+    tag('t_amb', amb.source === 'i2c' ? 'green' : 'amber', amb.source === 'i2c' ? 'DHT20' : 'simulated');
+    $('s_amb').textContent = valid ? `inside is ${fmt(d.temp - amb.temp)} °C ${d.temp >= amb.temp ? 'warmer' : 'cooler'} than outside`
+                                   : 'inside reading invalid - no comparison';
+  } else { $('v_amb').textContent = '--'; tag('t_amb', '', 'no data'); $('s_amb').textContent = ''; }
+
+  // state
+  $('st_mode').textContent = d.mode || '--'; $('st_mode').className = 'state ' + (d.mode || '');
+  $('st_irr').textContent = d.irrigation ? '· ' + d.irrigation : ''; $('st_irr').className = 'substate ' + (d.irrigation || '');
+  $('o_pump').classList.toggle('on', !!d.pump); $('o_pump_s').textContent = d.pump ? 'ON' : 'OFF';
+  $('o_fan').classList.toggle('on', !!d.fan); $('o_fan_s').textContent = d.fan ? 'ON' : 'OFF';
+  tag('t_decider', d.decider === 'tinyml' ? 'violet' : 'blue', d.decider ? (d.decider === 'tinyml' ? 'TinyML decider' : 'Rule decider') : '--');
+  $('st_advice').textContent = d.decider ? `Decision: need water ${d.need_water ? 'YES' : 'no'} · need air ${d.need_air ? 'YES' : 'no'}` : '';
+
+  // controls reflect the REAL state reported by the ESP32
+  const manual = d.mode === 'MANUAL';
+  setSeg('seg_mode', d.mode === 'AUTO' ? 'auto' : manual ? 'manual' : '', online && !fault);
+  setSeg('seg_pump', d.pump ? 'on' : 'off', online && manual);
+  setSeg('seg_fan', d.fan ? 'on' : 'off', online && manual);
+  $('h_manual').textContent = fault ? 'locked while in FAULT' : manual ? 'manual control active' : 'switch to MANUAL to control';
+  $('simBox').classList.toggle('hidden', !!d.source && !sim);
+  clearPending();
+
+  // analytics
+  $('a_hz').textContent = a.temp_pred_horizon_min ?? 10;
+  $('a_pred').textContent = a.temp_pred !== undefined ? fmt(a.temp_pred) + ' °C' : 'collecting…';
+  $('a_trend').textContent = a.temp_trend_per_min !== undefined ? `${a.temp_trend_per_min > 0 ? '+' : ''}${a.temp_trend_per_min} °C/min` : '--';
+  $('a_mae').textContent = a.temp_pred_mae !== undefined ? `${a.temp_pred_mae} °C (${a.temp_pred_n} checks)` : 'after 10 min';
+  $('a_next').textContent = a.next_watering_min === 0 ? 'now' : (a.next_watering_min ? `in ~${a.next_watering_min} min` : 'not expected soon');
+  $('a_duty').textContent = a.pump_on_pct !== undefined ? `${a.pump_on_pct}% / ${a.fan_on_pct}%` : '--';
+
+  // ESP32 + threads
+  tag('t_esp', online ? 'green' : 'red', online ? 'online' : 'offline');
+  const up = d.uptime !== undefined ? (d.uptime >= 3600 ? `${Math.floor(d.uptime / 3600)} h ${Math.floor(d.uptime % 3600 / 60)} min` : `${Math.floor(d.uptime / 60)} min ${d.uptime % 60} s`) : '--';
+  const rows = [['Uptime', up], ['Waterings since boot', d.waterings ?? '--'], ['Sensor errors', d.sensor_errors ?? '--'],
+                ['Irrigation FSM', d.irrigation ?? '--'], ['Climate FSM', d.climate ?? '--'], ['Decider', d.decider ?? '--']];
+  $('espInfo').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join('');
+  $('piThreads').innerHTML = Object.entries(r.threads).sort().map(([k, v]) => {
+    const cls = v.age < 10 ? 'ok' : v.age < 60 ? 'slow' : '';
+    return `<tr><td><span class="tdot ${cls}"></span>${esc(k)}</td><td>${v.count}</td><td>${v.age} s</td><td>${esc(v.info)}</td></tr>`;
+  }).join('');
+  $('qinfo').textContent = `Inbox queue: ${r.inbox} message(s) waiting`;
+
+  // assistant
+  const ai = r.assistant || {};
+  tag('t_ai', ai.provider === 'gemini' ? 'violet' : 'amber', ai.provider === 'gemini' ? `Gemini · ${ai.model}` : 'offline mode (no API key)');
+}
+
+async function refreshHistory() {
+  try {
+    const h = await (await fetch('/api/history?minutes=30')).json();
+    if (chart) {
+    chart.data.labels = h.map(p => new Date(p.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    chart.data.datasets[0].data = h.map(p => p.soil);
+    chart.data.datasets[1].data = h.map(p => p.hum);
+    chart.data.datasets[2].data = h.map(p => p.temp);
+    chart.data.datasets[3].data = h.map(p => p.pump ? 100 : 0);
+    chart.update();
+    }
+    const ev = await (await fetch('/api/events')).json();
+    const kindTag = k => ({ mode: 'violet', irrigation: 'blue', climate: 'green', command: '', link: 'amber' }[k] ?? '');
+    $('events').innerHTML = ev.map(e => {
+      const bad = /-> FAULT|offline|not sent/.test(e.detail), good = /^FAULT ->|ESP32 online/.test(e.detail);
+      return `<tr><td>${tm(e.ts)}</td><td><span class="tag ${bad ? 'red' : good ? 'green' : kindTag(e.kind)}">${esc(e.kind)}</span></td><td>${esc(e.detail)}</td></tr>`;
+    }).join('') || '<tr><td colspan="3" class="hint">No events yet</td></tr>';
+  } catch (e) { console.log(e); }
+}
+
+// ---------------------------------------------------------------- commands
+async function post(cmd) {
+  const r = await fetch('/api/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd }) });
+  return r.json();
+}
+
+async function send(cmd, btn) {
+  if (btn) { btn.classList.add('pending'); pending[cmd] = { btn, until: Date.now() + 5000 }; }
+  try {
+    const j = await post(cmd);
+    if (!j.ok) { toast(`Could not send "${cmd}": ${j.error || 'no link to the ESP32'}`, true); btn?.classList.remove('pending'); delete pending[cmd]; }
+  } catch (e) { toast('Pi unreachable', true); btn?.classList.remove('pending'); delete pending[cmd]; }
+  setTimeout(() => { refreshLatest(); refreshHistory(); }, 700);
+}
+
+async function sim(btn) {
+  document.querySelectorAll('.sim').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const j = await post(btn.dataset.c).catch(() => ({ ok: false }));
+  toast(j.ok ? `Scenario "${btn.firstChild.textContent.trim()}" started` : 'Could not start the scenario', !j.ok);
+  setTimeout(() => btn.classList.remove('active'), 8000);
+  setTimeout(refreshHistory, 800);
+}
+
+// ---------------------------------------------------------------- assistant
+function addMsg(cls, html) {
+  const m = document.createElement('div'); m.className = 'msg ' + cls; m.innerHTML = html;
+  $('chat').appendChild(m); $('chat').scrollTop = $('chat').scrollHeight; return m;
+}
+
+async function runSuggested(cmd, btn) {
+  btn.disabled = true;
+  if (['pump_on', 'pump_off', 'fan_on', 'fan_off'].includes(cmd) && last.mode !== 'MANUAL') {
+    await post('manual'); await new Promise(r => setTimeout(r, 1200));
+  }
+  await send(cmd);
+  btn.textContent = `✓ sent ${cmd}`;
+}
+
+async function ask(question) {
+  question = (question || '').trim(); if (!question) return;
+  $('q').value = ''; $('askBtn').disabled = true;
+  addMsg('user', esc(question));
+  const wait = addMsg('bot', '<span class="typing"><i></i><i></i><i></i></span>');
+  try {
+    const r = await (await fetch('/api/assistant', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                                     body: JSON.stringify({ question }) })).json();
+    let foot = `<span>${esc(r.provider)} · ${(r.ms / 1000).toFixed(1)} s</span>`;
+    if (r.action) foot += `<button class="run" onclick="runSuggested('${r.action}', this)">Run suggested: ${esc(r.action)}</button>`;
+    wait.innerHTML = `${esc(r.answer)}<div class="foot">${foot}</div>`;
+  } catch (e) { wait.innerHTML = 'The Pi did not answer. Is the gateway running?'; }
+  $('askBtn').disabled = false; $('chat').scrollTop = $('chat').scrollHeight;
+}
+
+refreshLatest(); refreshHistory();
+setInterval(refreshLatest, 2000);
+setInterval(refreshHistory, 5000);
+</script>
+</body>
+</html>
