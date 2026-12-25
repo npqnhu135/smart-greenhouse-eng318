@@ -1,5 +1,10 @@
 # Smart Greenhouse v2 — ENG 318 final project
 
+ENG 318 Embedded Systems · Fulbright University Vietnam · Instructor: Dr. Lê Trọng Nhân · December 2026
+Team: Nguyễn Phan Quỳnh Như · Lê Thị Việt Anh · Nguyễn Anh Thư
+
+**Demo video:** [`docs/smart_greenhouse_demo_EN_v2.mp4`](docs/smart_greenhouse_demo_EN_v2.mp4) (6 min 24 s, narrated). Real-board results are in the [Status](#status) section below.
+
 **What it does:** the ESP32-S3 reads **soil moisture, temperature and humidity** over **I2C**, then runs a **pump** and a **fan** through FreeRTOS tasks and state machines. A **Raspberry Pi** logs the data, analyses it, adds its own I2C sensor, and serves a **dashboard** that can also send commands back.
 
 The software runs on **simulated data** first, so the team can build and demo the whole program before the hardware is wired. An **AI decider is phase 2**: you switch it on with a build flag once everything else works.
@@ -99,14 +104,40 @@ Click these dashboard buttons in order:
 
 ## Status
 
+### Real hardware (YoloUNO ESP32-S3, 24 Dec 2026, build `hw_ai`)
+
+| Test | Result |
+|---|---|
+| TinyML on the board (M4) | log shows `"decider":"tinyml"`, `"source":"i2c"` |
+| Wet soil (80 %) | AUTO stays IDLE, no watering |
+| Dry soil (7 %) | WATERING 5 s → SOAKING 30 s → re-check; soil rose 7 → 16 % after one ~15 ml pulse |
+| Manual mode | `fan_on`/`fan_off` switch relay CH3 (LCD F1); manual pump stops itself after 15 s |
+| Sampling period (E02, E04) | 1999.98–2000.01 ms, 0 missed ticks |
+| Sensor read (DHT20 + soil) | avg 83.5–85.7 ms, max 104.5 ms |
+| New sample → relays | max 0.53 ms |
+| Command → relay | 94–110 ms (control task polls its command queue every ≤ 100 ms) |
+| Dual core (A02) | `[cores] sensor=1 control=1 comms=0 display=0 monitor=0 (pinned=1)` |
+| Errors | 0 I²C errors, free heap ≈ 348 KB stable |
+| Calibration | probe 2.01 V in air (0 %), 0.71 V in water (100 %); pump ≈ 3.1 ml/s |
+
+### Software and simulation
+
 | Part | Status |
 |---|---|
 | Core logic | 50 / 50 host tests pass (incl. I2C relay protocol) |
-| Firmware tasks | run together on a PC, with an emulated I2C relay at 0x11 |
-| Pi gateway | tested end to end over MQTT (including Last Will) and over the process link |
-| AI | C output matches Python on 200 / 200 test vectors |
+| Firmware tasks | run together on a PC; 45-min run with the Pi: 1,410 samples, no gaps, 18 automatic waterings |
+| Pi gateway | 11 / 11 tests; tested end to end over MQTT (incl. Last Will), serial and process links |
+| AI | 97.25 % test accuracy; C output matches Python on 200 / 200 test vectors |
 
-**Not yet tested on real hardware:** the firmware has not been compiled with PlatformIO or flashed to the YoloUNO, and the I2C drivers haven't run against real chips. Start with the bring-up sketch above.
+**Not yet shown on real hardware:** the Pi receiving telemetry from the real board (M1 — links built and tested, but only recorded with the simulated board), the DHT20-unplug FAULT test, and the real forecast error.
+
+## Team contributions
+
+| Member | Dates | Contribution |
+|---|---|---|
+| Nguyễn Anh Thư | 13 Dec | First codebase (v1): layered firmware with 5 FreeRTOS tasks, state machines, drivers, simulated sensors, TinyML training, host tests, PC simulation, first Pi gateway and dashboard; first report draft |
+| Lê Thị Việt Anh | 16 Dec | Adapted v1 to the OhStem kit: 4-channel I²C relay driver, soil probe on A0, LCD address detection, I²C bring-up sketch, wiring guide; ran the PC simulation |
+| Nguyễn Phan Quỳnh Như | 19–25 Dec | Hardware bring-up and fixes, calibration, 60/75 thresholds, TinyML retrain and `hw_ai`; Raspberry Pi setup, dashboard v2, Gemini assistant (A05), 45-min simulation run; firmware v7 (E02, E04, A02); real-board tests, demo video, slides, final report |
 
 ## LLM greenhouse assistant (advanced feature A05)
 
