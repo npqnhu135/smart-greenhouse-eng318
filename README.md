@@ -1,4 +1,4 @@
-# Smart Greenhouse v2 — ENG 318 final project
+# Smart Greenhouse — ENG 318 final project
 
 ENG 318 Embedded Systems · Fulbright University Vietnam · Instructor: Dr. Lê Trọng Nhân · December 2026
 Team: Nguyễn Phan Quỳnh Như · Lê Thị Việt Anh · Nguyễn Anh Thư
