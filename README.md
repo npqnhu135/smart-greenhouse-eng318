@@ -5,6 +5,11 @@ Team: Nguyễn Phan Quỳnh Như · Lê Thị Việt Anh · Nguyễn Anh Thư
 
 **Demo video:** [`docs/smart_greenhouse_demo_EN_v2.mp4`](docs/smart_greenhouse_demo_EN_v2.mp4) (6 min 24 s, narrated). Real-board results are in the [Status](#status) section below.
 
+ENG 318 Embedded Systems · Fulbright University Vietnam · Instructor: Dr. Lê Trọng Nhân · December 2026
+Team: Nguyễn Phan Quỳnh Như · Lê Thị Việt Anh · Nguyễn Anh Thư
+
+**Demo video:** [`docs/smart_greenhouse_demo_EN_v2.mp4`](docs/smart_greenhouse_demo_EN_v2.mp4) (6 min 24 s, narrated). Real-board results are in the [Status](#status) section below.
+
 **What it does:** the ESP32-S3 reads **soil moisture, temperature and humidity** over **I2C**, then runs a **pump** and a **fan** through FreeRTOS tasks and state machines. A **Raspberry Pi** logs the data, analyses it, adds its own I2C sensor, and serves a **dashboard** that can also send commands back.
 
 The software runs on **simulated data** first, so the team can build and demo the whole program before the hardware is wired. An **AI decider is phase 2**: you switch it on with a build flag once everything else works.
